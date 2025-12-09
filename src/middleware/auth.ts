@@ -1,8 +1,10 @@
 import { authenticate, AuthError } from "../services/auth.service";
 import type { User } from "../../generated/prisma/client";
 import type { Video } from "../../generated/prisma/client";
+import { Context, Next } from 'hono';
 
-export async function requireAuth(
+// Base authentication function
+export async function authenticateRequest(
   request: Request
 ): Promise<Omit<User, "passwordHash">> {
   const authHeader = request.headers.get("Authorization");
@@ -18,6 +20,20 @@ export async function requireAuth(
   }
 
   return await authenticate(token);
+}
+
+// Hono middleware wrapper
+export async function requireAuth(c: Context, next: Next) {
+  try {
+    const user = await authenticateRequest(c.req.raw);
+    c.set('user', user);
+    await next();
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return c.json({ error: error.message }, error.statusCode);
+    }
+    return c.json({ error: 'Unauthorized' }, 401);
+  }
 }
 
 export function getAuthToken(request: Request): string | null {

@@ -1,4 +1,5 @@
 import { config } from "../config/env";
+import { Context, Next } from 'hono';
 
 interface RateLimitRecord {
   count: number;
@@ -68,6 +69,31 @@ export const uploadRateLimit = rateLimit(
   config.rateLimit.uploadMax,
   config.rateLimit.windowMs
 );
+
+// Hono middleware wrappers
+export async function honoApiRateLimit(c: Context, next: Next) {
+  try {
+    await apiRateLimit(c.req.raw);
+    await next();
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return c.json({ error: error.message }, 429);
+    }
+    throw error;
+  }
+}
+
+export async function honoUploadRateLimit(c: Context, next: Next) {
+  try {
+    await uploadRateLimit(c.req.raw);
+    await next();
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return c.json({ error: error.message }, 429);
+    }
+    throw error;
+  }
+}
 
 // Cleanup old entries periodically (every 10 minutes)
 setInterval(() => {

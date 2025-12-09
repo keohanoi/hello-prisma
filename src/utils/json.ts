@@ -26,11 +26,3 @@ export function serializeForJson(obj: any): any {
 
   return obj;
 }
-
-/**
- * Create a JSON response with BigInt serialization support
- */
-export function jsonResponse(data: any, init?: ResponseInit): Response {
-  const serialized = serializeForJson(data);
-  return Response.json(serialized, init);
-}
