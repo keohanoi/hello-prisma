@@ -10,21 +10,196 @@ datasource db {
   provider = "sqlite"
 }
 
+// ========== Authentication & Authorization ==========
+
 model User {
-  id        Int      @id @default(autoincrement())
-  email     String   @unique
-  name      String?
-  posts     Post[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String?
+  role         UserRole  @default(USER)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  videos   Video[]   @relation("VideoUploader")
+  sessions Session[]
+  profile  Profile?
+
+  @@index([email])
 }
-model Post {
-  id        Int      @id @default(autoincrement())
-  title     String
-  content   String?
-  published Boolean  @default(false)
-  author    User     @relation(fields: [authorId], references: [id])
-  authorId  Int
+
+enum UserRole {
+  USER
+  ADMIN
+  MODERATOR
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+// ========== Core Video Models ==========
+
+model Video {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+
+  // Upload & Storage
+  uploaderId       String
+  storageProvider  StorageProvider @default(LOCAL)
+  storagePath      String
+  originalFilename String
+  fileSize         BigInt
+  mimeType         String
+
+  // Video Metadata
+  durationSeconds Float?
+  width           Int?
+  height          Int?
+  codec           String?
+  bitrate         Int?
+
+  // Processing Status
+  processingStatus ProcessingStatus @default(PENDING)
+  processingError  String?
+
+  // Access Control
+  visibility VideoVisibility @default(PRIVATE)
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime?
+
+  // Relations
+  uploader       User                 @relation("VideoUploader", fields: [uploaderId], references: [id])
+  tags           Tag[]                @relation("VideoTags")
+  casts          Profile[]            @relation("VideoCasts")
+  processingJobs VideoProcessingJob[]
+  thumbnails     VideoThumbnail[]
+  variants       VideoVariant[]
+
+  @@index([uploaderId])
+  @@index([processingStatus])
+  @@index([visibility])
+  @@index([createdAt])
+}
+
+enum StorageProvider {
+  LOCAL
+  S3
+  R2
+}
+
+enum ProcessingStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum VideoVisibility {
+  PUBLIC
+  UNLISTED
+  PRIVATE
+}
+
+// ========== Video Processing ==========
+
+model VideoProcessingJob {
+  id          String           @id @default(cuid())
+  videoId     String
+  jobType     JobType
+  status      ProcessingStatus @default(PENDING)
+  progress    Float            @default(0)
+  error       String?
+  metadata    String? // JSON for job-specific data
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  completedAt DateTime?
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+  @@index([status])
+}
+
+enum JobType {
+  THUMBNAIL_GENERATION
+  TRANSCODE_720P
+  TRANSCODE_480P
+  TRANSCODE_360P
+  TRANSCODE_1080P
+}
+
+// ========== Video Outputs ==========
+
+model VideoVariant {
+  id              String          @id @default(cuid())
+  videoId         String
+  quality         String // "1080p", "720p", "480p", "360p"
+  storageProvider StorageProvider
+  storagePath     String
+  fileSize        BigInt
+  codec           String
+  bitrate         Int
+  width           Int
+  height          Int
+  createdAt       DateTime        @default(now())
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, quality])
+  @@index([videoId])
+}
+
+model VideoThumbnail {
+  id                String          @id @default(cuid())
+  videoId           String
+  storageProvider   StorageProvider
+  storagePath       String
+  timeOffsetSeconds Float // Timestamp in video
+  width             Int
+  height            Int
+  createdAt         DateTime        @default(now())
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+}
+
+// ========== Enhanced Models ==========
+
+model Tag {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  videos Video[] @relation("VideoTags")
+
+  @@index([slug])
+}
+
+model Profile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  bio       String?
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videos Video[] @relation("VideoCasts")
 }
